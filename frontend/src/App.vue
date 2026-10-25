@@ -36,7 +36,7 @@ const items = computed(()=>[
   ["环境变量", "/settings/environment", Variable],
   ["AI 模型", "/settings/ai", Bot],
   ["个人设置","/settings/account",UserRound],
-  ...(me.value?.is_admin?[["用户管理","/admin/users",Users]]:[]),
+  ...(me.value?.is_admin?[["用户管理","/admin/users",Users],["网络代理","/admin/proxies",Server]]:[]),
 ]);
 function toggle() {
   collapsed.value = !collapsed.value;

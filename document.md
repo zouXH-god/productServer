@@ -260,6 +260,8 @@ sudo systemctl status productserver productserver-worker
 | `POST` | `/api/auth/login` | 用户登录。 |
 | `POST` | `/api/auth/register` | 用户注册，受系统注册开关控制。 |
 | `POST` | `/api/upload` | 使用项目 Token Bearer 上传产物。 |
+| `GET` | `/api/upload/proxies` | 使用项目 Token 获取启用的全局 HTTP 代理，含认证凭据，响应禁止缓存。 |
+| `POST` | `/api/upload/probe` | 使用项目 Token 上传恰好 1,048,576 字节原始二进制测速数据，10 秒读取超时，返回 `received_bytes`。 |
 | `GET` | `/api/download?token=...&version=...&file=...` | 使用项目 Token 下载；`version` 默认 `latest`，`file` 缺省时选择唯一上传压缩包。 |
 
 ### 用户、管理与概览
@@ -273,6 +275,8 @@ sudo systemctl status productserver productserver-worker
 | `PUT` | `/api/admin/users/:userId` | 修改用户状态和管理员权限。 |
 | `POST` | `/api/admin/users/:userId/reset-password` | 重置用户密码。 |
 | `GET/PUT` | `/api/admin/settings` | 获取或修改系统设置。 |
+| `GET/POST` | `/api/admin/proxies` | 管理员查看或添加全局 HTTP 代理。 |
+| `PUT/DELETE` | `/api/admin/proxies/:id` | 管理员编辑、启停或删除代理。 |
 | `GET` | `/api/dashboard` | 仪表盘聚合数据。 |
 | `GET` | `/api/runs` | 当前用户可访问的全部运行记录。 |
 
@@ -377,6 +381,21 @@ Action 会将匹配的文件确定性打包为一个 ZIP，并以 multipart 流�
 | `path` | 是 | 无 | 换行分隔的文件、目录或 glob。 |
 | `name` | 否 | `artifact.zip` | 上传的 ZIP 文件名，缺少 `.zip` 时自动补充。 |
 | `version` | 否 | Tag 或完整 SHA | 手动覆盖发布版本。 |
+| `probe-concurrency` | 否 | `5` | 测速并发数，必须为正整数，直连也占一个名额。 |
+
+### 上传线路与测速
+
+管理员在“网络代理”页面维护全局节点。代理地址使用 `http://host:port`，支持无认证或可选 Basic 认证；用户名和密码通过独立字段填写，不放在 URL 中。密码使用 `SECRET_ENCRYPTION_KEY` 加密保存，编辑时密码留空保持原值，勾选“清除用户名和密码”可以移除认证。管理接口不返回明文密码。
+
+创建和更新代理的 JSON 字段为 `name`、`url`、`username`、`password`、`enabled`，另可传 `clear_auth: true` 清除认证。管理响应包含 `password_set`；项目 Token 列表接口返回启用节点的 `id`、`name`、`url`、`username`、`password`，这些凭据会交给持有有效项目 Token 的 CI。
+
+Action 打包后先通过直连拉取节点列表（总超时 10 秒），再以默认 5 路并发分别测试直连和每个代理。每条线路发送相同的 1MiB 随机数据，完整请求总超时 10 秒，包含连接、代理握手、TLS 握手和服务端确认。测速请求不创建产物、发布版本或工作流事件，也不计入项目存储配额。所有测试结束后按耗时选择最快的成功线路；并发测试可能竞争本地出口带宽，可用 `probe-concurrency: '1'` 改为串行。
+
+获取列表失败（包括旧后端不支持接口）或所有线路测速失败时，Action 尝试直连上传。正式上传不限制总时长，网络无活动 120 秒超时；网络错误、代理认证失败、HTTP 408、429 或 5xx 会按测速排名切换到下一条成功线路，每条线路最多尝试一次。401、403、409 等业务错误直接终止。换线时重新读取同一 ZIP 并保留版本和元数据，服务端按原有幂等规则处理重复请求。
+
+直连明确绕过环境代理；HTTPS 目标通过 HTTP CONNECT 隧道传输并校验目标证书。代理列表首次获取依赖直连，不支持通过预置代理引导发现。部署时先升级后端，再发布并更新 CI 使用的 Action 版本；Action 的 `dist/index.js` 必须与源码一起更新。本功能不影响 Worker 的 SFTP 上传。
+
+### 上传输出
 
 输出参数包括 `version`、`branch`、`file`、`sha256` 和不含 Token 的 `download-url`。上传成功后，产物项目会保留原始 ZIP，并在独立目录中提供自动解压后的文件树。生产环境应使用 HTTPS；通过查询参数下载时，项目 Token 可能出现在浏览器历史或代理日志中。
 

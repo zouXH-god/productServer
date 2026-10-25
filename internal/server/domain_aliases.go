@@ -2,6 +2,8 @@ package server
 
 import "productserver/internal/domain"
 
+type NetworkProxy = domain.NetworkProxy
+
 type User = domain.User
 type Project = domain.Project
 type ProjectMember = domain.ProjectMember

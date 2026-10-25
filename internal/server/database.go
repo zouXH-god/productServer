@@ -31,6 +31,9 @@ func openDatabase(c Config) (*gorm.DB, error) {
 	return gorm.Open(dialector, &gorm.Config{})
 }
 func migrateAndBootstrap(db *gorm.DB, c Config) error {
+	if err := db.AutoMigrate(&NetworkProxy{}); err != nil {
+		return err
+	}
 	hadUserEnabled := db.Migrator().HasColumn(&User{}, "enabled")
 	// Older versions allowed multiple tokens. Keep the newest before adding the
 	// unique project constraint.

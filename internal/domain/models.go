@@ -2,6 +2,17 @@ package domain
 
 import "time"
 
+type NetworkProxy struct {
+	ID                uint      `json:"id" gorm:"primaryKey"`
+	Name              string    `json:"name"`
+	URL               string    `json:"url"`
+	Username          string    `json:"username"`
+	PasswordEncrypted string    `json:"-" gorm:"type:text"`
+	Enabled           bool      `json:"enabled"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
+}
+
 type User struct {
 	ID                 uint      `json:"id" gorm:"primaryKey"`
 	Username           string    `json:"username" gorm:"uniqueIndex;size:100;not null"`

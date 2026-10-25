@@ -12,6 +12,7 @@ import EnvironmentView from './views/EnvironmentView.vue'
 import AIProvidersView from './views/AIProvidersView.vue'
 import AccountView from './views/AccountView.vue'
 import UsersView from './views/UsersView.vue'
+import ProxiesView from './views/ProxiesView.vue'
 
 export const router = createRouter({ history: createWebHistory(), routes: [
   { path: '/login', component: LoginView },
@@ -25,6 +26,7 @@ export const router = createRouter({ history: createWebHistory(), routes: [
   { path: '/settings/environment', component: EnvironmentView, meta: { auth: true,title:'环境变量' } },
   { path: '/settings/ai', component: AIProvidersView, meta: { auth: true,title:'AI 模型' } },
   { path: '/settings/account', component: AccountView, meta: { auth: true,title:'个人设置' } },
-  { path: '/admin/users', component: UsersView, meta: { auth: true,title:'用户管理' } }
+  { path: '/admin/users', component: UsersView, meta: { auth: true,title:'用户管理' } },
+  { path: '/admin/proxies', component: ProxiesView, meta: { auth: true,title:'网络代理' } }
 ] })
 router.beforeEach(to => { if (to.meta.auth && !session.token) return '/login'; if (to.path === '/login' && session.token) return '/' })
