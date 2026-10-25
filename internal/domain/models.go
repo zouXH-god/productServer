@@ -3,14 +3,17 @@ package domain
 import "time"
 
 type NetworkProxy struct {
-	ID                uint      `json:"id" gorm:"primaryKey"`
-	Name              string    `json:"name"`
-	URL               string    `json:"url"`
-	Username          string    `json:"username"`
-	PasswordEncrypted string    `json:"-" gorm:"type:text"`
-	Enabled           bool      `json:"enabled"`
-	CreatedAt         time.Time `json:"created_at"`
-	UpdatedAt         time.Time `json:"updated_at"`
+	ID                uint       `json:"id" gorm:"primaryKey"`
+	Name              string     `json:"name"`
+	URL               string     `json:"url"`
+	Username          string     `json:"username"`
+	PasswordEncrypted string     `json:"-" gorm:"type:text"`
+	Enabled           bool       `json:"enabled"`
+	Available         bool       `json:"available" gorm:"not null;default:false"`
+	LastCheckedAt     *time.Time `json:"last_checked_at"`
+	LastCheckError    string     `json:"last_check_error"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
 }
 
 type User struct {

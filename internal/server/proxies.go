@@ -14,7 +14,8 @@ import (
 const uploadProbeBytes = 1 << 20
 
 func proxyView(p NetworkProxy) gin.H {
-	return gin.H{"id": p.ID, "name": p.Name, "url": p.URL, "username": p.Username, "password_set": p.PasswordEncrypted != "", "enabled": p.Enabled, "created_at": p.CreatedAt, "updated_at": p.UpdatedAt}
+	state := proxyHealthStatus(p, time.Now())
+	return gin.H{"id": p.ID, "name": p.Name, "url": p.URL, "username": p.Username, "password_set": p.PasswordEncrypted != "", "enabled": p.Enabled, "available": state == "available", "health_status": state, "last_checked_at": p.LastCheckedAt, "last_check_error": p.LastCheckError, "created_at": p.CreatedAt, "updated_at": p.UpdatedAt}
 }
 
 func (a *App) listProxies(c *gin.Context) {
@@ -93,6 +94,8 @@ func (a *App) saveProxy(c *gin.Context) {
 		fail(c, 400, "invalid_proxy", "valid username required for proxy authentication")
 		return
 	}
+	// Invalidate the previous result before testing the saved configuration.
+	p.Available, p.LastCheckedAt, p.LastCheckError = false, nil, ""
 	if status == 201 {
 		err = a.db.Create(&p).Error
 	} else {
@@ -101,6 +104,16 @@ func (a *App) saveProxy(c *gin.Context) {
 	if err != nil {
 		fail(c, 500, "database_error", "unable to save proxy")
 		return
+	}
+	if p.Enabled {
+		if err := a.checkProxyHealth(c.Request.Context(), p, proxyHealthTimeout); err != nil {
+			fail(c, 500, "health_check_failed", "unable to save proxy health result")
+			return
+		}
+		if a.db.First(&p, p.ID).Error != nil {
+			fail(c, 500, "database_error", "unable to read proxy health result")
+			return
+		}
 	}
 	c.JSON(status, proxyView(p))
 }
@@ -128,7 +141,7 @@ func (a *App) deleteProxy(c *gin.Context) {
 func (a *App) uploadProxies(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	var nodes []NetworkProxy
-	if a.db.Where("enabled = ?", true).Order("id").Find(&nodes).Error != nil {
+	if a.db.Where("enabled = ? AND available = ? AND last_checked_at >= ?", true, true, time.Now().UTC().Add(-proxyHealthMaxAge)).Order("id").Find(&nodes).Error != nil {
 		fail(c, 500, "database_error", "unable to list proxies")
 		return
 	}

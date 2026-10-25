@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	configpkg "productserver/internal/config"
 
 	"gorm.io/gorm"
@@ -30,6 +31,7 @@ func RunWorker(db *gorm.DB, cfg Config) error { return runWorker(db, cfg) }
 func (a *App) StartBackgroundServices() {
 	go a.dispatchReleaseEvents()
 	go a.dispatchSchedules()
+	go a.runProxyHealthChecks(context.Background(), proxyHealthInterval)
 }
 
 // Run starts the HTTP server on addr.

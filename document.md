@@ -260,7 +260,7 @@ sudo systemctl status productserver productserver-worker
 | `POST` | `/api/auth/login` | 用户登录。 |
 | `POST` | `/api/auth/register` | 用户注册，受系统注册开关控制。 |
 | `POST` | `/api/upload` | 使用项目 Token Bearer 上传产物。 |
-| `GET` | `/api/upload/proxies` | 使用项目 Token 获取启用的全局 HTTP 代理，含认证凭据，响应禁止缓存。 |
+| `GET` | `/api/upload/proxies` | 使用项目 Token 获取启用且近期检测可用的全局 HTTP 代理，含认证凭据，响应禁止缓存。 |
 | `POST` | `/api/upload/probe` | 使用项目 Token 上传恰好 1,048,576 字节原始二进制测速数据，10 秒读取超时，返回 `received_bytes`。 |
 | `GET` | `/api/download?token=...&version=...&file=...` | 使用项目 Token 下载；`version` 默认 `latest`，`file` 缺省时选择唯一上传压缩包。 |
 
@@ -387,7 +387,11 @@ Action 会将匹配的文件确定性打包为一个 ZIP，并以 multipart 流�
 
 管理员在“网络代理”页面维护全局节点。代理地址使用 `http://host:port`，支持无认证或可选 Basic 认证；用户名和密码通过独立字段填写，不放在 URL 中。密码使用 `SECRET_ENCRYPTION_KEY` 加密保存，编辑时密码留空保持原值，勾选“清除用户名和密码”可以移除认证。管理接口不返回明文密码。
 
-创建和更新代理的 JSON 字段为 `name`、`url`、`username`、`password`、`enabled`，另可传 `clear_auth: true` 清除认证。管理响应包含 `password_set`；项目 Token 列表接口返回启用节点的 `id`、`name`、`url`、`username`、`password`，这些凭据会交给持有有效项目 Token 的 CI。
+创建和更新代理的 JSON 字段为 `name`、`url`、`username`、`password`、`enabled`，另可传 `clear_auth: true` 清除认证。管理响应包含 `password_set`、`available`、`health_status`、`last_checked_at` 和 `last_check_error`；项目 Token 列表接口仅返回启用且近期检测可用节点的 `id`、`name`、`url`、`username`、`password`，这些凭据会交给持有有效项目 Token 的 CI。
+
+Server 启动时立即检测一次，之后每分钟检查全部启用节点，最多并发 5 个，每个节点连接超时 10 秒。新增、编辑或重新启用节点时也会立即检测，保存操作最多等待一次连接超时。检测从 Server 直接建立到代理地址的 TCP 连接（未填写端口时使用 80），不发送文件，也不验证代理认证或转发能力。连接失败会标记不可用，后续定时检查连接成功后自动恢复；禁用节点不检测。旧检测结果不能覆盖已修改的节点配置。
+
+`health_status` 分别为 `available`（可用）、`unavailable`（不可用）、`pending`（待检测）、`stale`（结果超过 3 分钟）和 `disabled`（已禁用）。只有启用且最近 3 分钟内检测通过的节点会下发；升级前的节点初始为待检测，启动后的首轮检查通过后即可使用。管理页面每 15 秒刷新状态。此检测反映 Server 侧的端口连通性，CI 仍按原有流程验证其网络环境下的实际上传速度和代理认证。
 
 Action 打包后先通过直连拉取节点列表（总超时 10 秒），再以默认 5 路并发分别测试直连和每个代理。每条线路发送相同的 1MiB 随机数据，完整请求总超时 10 秒，包含连接、代理握手、TLS 握手和服务端确认。测速请求不创建产物、发布版本或工作流事件，也不计入项目存储配额。所有测试结束后按耗时选择最快的成功线路；并发测试可能竞争本地出口带宽，可用 `probe-concurrency: '1'` 改为串行。
 

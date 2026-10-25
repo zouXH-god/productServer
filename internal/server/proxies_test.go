@@ -16,13 +16,18 @@ import (
 )
 
 func TestProxyManagementAndDiscovery(t *testing.T) {
+	endpoint := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer endpoint.Close()
+	proxyBody := func(body string) io.Reader {
+		return strings.NewReader(strings.ReplaceAll(body, "localhost:8081", strings.TrimPrefix(endpoint.URL, "http://")))
+	}
 	a, _ := testApp(t)
 	a.cfg.SecretEncryptionKey = "12345678901234567890123456789012"
 	jwt := loginToken(t, a)
 	_, token := createProjectAndToken(t, a, jwt)
 	headers := map[string]string{"Authorization": "Bearer " + jwt, "Content-Type": "application/json"}
 	body := `{"name":"edge","url":"http://localhost:8081","username":"user","password":"secret-password","enabled":true}`
-	w := request(t, a, "POST", "/api/admin/proxies", strings.NewReader(body), headers)
+	w := request(t, a, "POST", "/api/admin/proxies", proxyBody(body), headers)
 	if w.Code != 201 || strings.Contains(w.Body.String(), "secret-password") || !strings.Contains(w.Body.String(), `"password_set":true`) {
 		t.Fatalf("create: %d %s", w.Code, w.Body.String())
 	}
@@ -44,7 +49,7 @@ func TestProxyManagementAndDiscovery(t *testing.T) {
 		t.Fatal("admin list leaked password")
 	}
 	body = `{"name":"edge","url":"http://localhost:8081","username":"user","enabled":false}`
-	w = request(t, a, "PUT", path, strings.NewReader(body), headers)
+	w = request(t, a, "PUT", path, proxyBody(body), headers)
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
@@ -58,7 +63,7 @@ func TestProxyManagementAndDiscovery(t *testing.T) {
 		t.Fatal("disabled node returned")
 	}
 	body = `{"name":"edge","url":"http://localhost:8081","clear_auth":true,"enabled":true}`
-	w = request(t, a, "PUT", path, strings.NewReader(body), headers)
+	w = request(t, a, "PUT", path, proxyBody(body), headers)
 	if w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}

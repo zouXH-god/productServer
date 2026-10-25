@@ -1,17 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ProxiesView from './ProxiesView.vue'
 import { api } from '../api'
 
 vi.mock('../api', () => ({ api: vi.fn() }))
 const mockAPI = vi.mocked(api)
-const node = { id: 1, name: '边缘节点', url: 'http://localhost:8081', username: 'ci', password_set: true, enabled: true }
+const node = { id: 1, name: '边缘节点', url: 'http://localhost:8081', username: 'ci', password_set: true, enabled: true, available: true, health_status: 'available', last_checked_at: '2026-10-25T12:00:00+08:00', last_check_error: '' }
 function render() {
   return mount(ProxiesView, { global: { stubs: { Modal: { props: ['modelValue', 'title'], template: '<section v-if="modelValue"><h2>{{ title }}</h2><slot /></section>' } } } })
 }
 
 describe('proxy administration', () => {
   beforeEach(() => { vi.clearAllMocks(); mockAPI.mockResolvedValue([node]) })
+  afterEach(() => { vi.useRealTimers() })
 
   it('shows enabled nodes and preserves the password when editing', async () => {
     const view = render(); await flushPromises()
@@ -48,5 +49,32 @@ describe('proxy administration', () => {
     const view = render(); await flushPromises()
     expect(view.find('[role="alert"]').text()).toBe('system administrator required')
     view.unmount()
+  })
+
+  it('shows connection health states, check times and safe failure reasons', async () => {
+    mockAPI.mockResolvedValueOnce([
+      node,
+      { ...node, id: 2, available: false, health_status: 'unavailable', last_check_error: '连接超时' },
+      { ...node, id: 3, available: false, health_status: 'pending', last_checked_at: null },
+      { ...node, id: 4, available: false, health_status: 'stale' },
+      { ...node, id: 5, enabled: false, available: false, health_status: 'disabled' },
+    ])
+    const view = render(); await flushPromises()
+    expect(view.findAll('[data-health-status]').map(status => status.text())).toEqual(['可用', '不可用', '待检测', '检测已过期', '已禁用'])
+    expect(view.text()).toContain('最近检测：'); expect(view.text()).toContain('连接超时')
+    view.unmount()
+  })
+
+  it('refreshes health automatically and stops polling when leaving the page', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const view = render(); await flushPromises()
+    expect(view.find('[data-health-status]').text()).toBe('可用')
+    mockAPI.mockResolvedValue([{ ...node, available: false, health_status: 'unavailable', last_check_error: '无法连接代理端口' }])
+    await vi.advanceTimersByTimeAsync(15000); await flushPromises()
+    expect(view.find('[data-health-status]').text()).toBe('不可用')
+    expect(mockAPI).toHaveBeenCalledTimes(2)
+    view.unmount()
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(mockAPI).toHaveBeenCalledTimes(2)
   })
 })
