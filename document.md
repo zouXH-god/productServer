@@ -311,9 +311,9 @@ sudo systemctl status productserver productserver-worker
 | `GET` | `/api/projects/:id/environment-variables/available` | 工作流可用变量合并视图。 |
 | `PUT/DELETE` | `/api/projects/:id/environment-variables/:variableId` | 修改或删除项目变量。 |
 | `GET/POST` | `/api/ssh-credentials` | SSH 凭据列表或创建。 |
-| `DELETE` | `/api/ssh-credentials/:credentialId` | 删除 SSH 凭据。 |
+| `PUT/DELETE` | `/api/ssh-credentials/:credentialId` | 修改或删除当前用户的 SSH 凭据。更新时必填 `name`；`private_key`、`passphrase` 留空或省略则保留原值，`clear_passphrase: true` 显式清除口令。更换私钥时校验有效口令并更新公钥与指纹，关联连接继续使用同一凭据 ID。 |
 | `GET/POST` | `/api/ssh-connections` | SSH 连接列表或创建。 |
-| `PUT/DELETE` | `/api/ssh-connections/:connectionId` | 修改或删除连接。 |
+| `PUT/DELETE` | `/api/ssh-connections/:connectionId` | 修改或删除当前用户的连接。编辑密码认证连接时，`password` 留空保留原密码；从私钥切换到密码认证时必须提供密码。切换认证方式会清除旧方式的凭据引用或密码。 |
 | `POST` | `/api/ssh-connections/:connectionId/test` | 测试连接。 |
 | `GET/POST` | `/api/ai/providers` | AI 模型配置列表或创建。 |
 | `PUT/DELETE` | `/api/ai/providers/:providerId` | 修改或删除模型配置。 |

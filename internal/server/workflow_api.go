@@ -20,6 +20,7 @@ import (
 func (a *App) workflowRoutes(api *gin.RouterGroup) {
 	api.GET("/ssh-credentials", a.listCredentials)
 	api.POST("/ssh-credentials", a.createCredential)
+	api.PUT("/ssh-credentials/:credentialId", a.updateCredential)
 	api.DELETE("/ssh-credentials/:credentialId", a.deleteCredential)
 	api.GET("/ssh-connections", a.listConnections)
 	api.POST("/ssh-connections", a.createConnection)
@@ -47,40 +48,100 @@ func (a *App) listCredentials(c *gin.Context) {
 	c.JSON(200, x)
 }
 func (a *App) createCredential(c *gin.Context) {
+	cred := SSHCredential{UserID: c.MustGet("userID").(uint)}
+	if !a.applyCredential(c, &cred, true) {
+		return
+	}
+	if err := a.db.Create(&cred).Error; err != nil {
+		fail(c, 500, "database_error", "unable to create SSH credential")
+		return
+	}
+	c.JSON(201, cred)
+}
+
+func (a *App) updateCredential(c *gin.Context) {
+	id, ok := parseID(c, "credentialId")
+	if !ok {
+		return
+	}
+	var cred SSHCredential
+	if a.db.Where("id = ? AND user_id = ?", id, c.MustGet("userID")).First(&cred).Error != nil {
+		fail(c, 404, "not_found", "credential not found")
+		return
+	}
+	if !a.applyCredential(c, &cred, false) {
+		return
+	}
+	if err := a.db.Save(&cred).Error; err != nil {
+		fail(c, 500, "database_error", "unable to update SSH credential")
+		return
+	}
+	c.JSON(200, cred)
+}
+
+func (a *App) applyCredential(c *gin.Context, cred *SSHCredential, creating bool) bool {
 	var in struct {
-		Name       string `json:"name"`
-		PrivateKey string `json:"private_key"`
-		Passphrase string `json:"passphrase"`
+		Name            string `json:"name"`
+		PrivateKey      string `json:"private_key"`
+		Passphrase      string `json:"passphrase"`
+		ClearPassphrase bool   `json:"clear_passphrase"`
 	}
-	if c.ShouldBindJSON(&in) != nil || strings.TrimSpace(in.Name) == "" || strings.TrimSpace(in.PrivateKey) == "" {
+	if c.ShouldBindJSON(&in) != nil || strings.TrimSpace(in.Name) == "" || creating && strings.TrimSpace(in.PrivateKey) == "" {
 		fail(c, 400, "invalid_request", "name and private_key required")
-		return
+		return false
 	}
-	in.Name = strings.TrimSpace(in.Name)
+	if in.ClearPassphrase && in.Passphrase != "" {
+		fail(c, 400, "invalid_request", "passphrase and clear_passphrase cannot be used together")
+		return false
+	}
+	cred.Name = strings.TrimSpace(in.Name)
 	in.PrivateKey = strings.TrimSpace(in.PrivateKey)
-	enc, e := encryptSecret(a.cfg.SecretEncryptionKey, in.PrivateKey)
-	if e != nil {
-		fail(c, 400, "encryption_unavailable", e.Error())
-		return
+	if !creating && in.PrivateKey == "" && in.Passphrase == "" && !in.ClearPassphrase {
+		return true
 	}
-	pass, e := encryptSecret(a.cfg.SecretEncryptionKey, in.Passphrase)
-	if e != nil {
-		fail(c, 400, "encryption_unavailable", e.Error())
-		return
+	key, passphrase := in.PrivateKey, in.Passphrase
+	var err error
+	if key == "" {
+		key, err = decryptSecret(a.cfg.SecretEncryptionKey, cred.PrivateKeyEncrypted)
+		if err != nil {
+			fail(c, 400, "encryption_unavailable", "unable to decrypt existing private key")
+			return false
+		}
+	}
+	if !creating && passphrase == "" && !in.ClearPassphrase {
+		passphrase, err = decryptSecret(a.cfg.SecretEncryptionKey, cred.PassphraseEncrypted)
+		if err != nil {
+			fail(c, 400, "encryption_unavailable", "unable to decrypt existing passphrase")
+			return false
+		}
 	}
 	var signer ssh.Signer
-	if in.Passphrase != "" {
-		signer, e = ssh.ParsePrivateKeyWithPassphrase([]byte(in.PrivateKey), []byte(in.Passphrase))
+	if passphrase != "" {
+		signer, err = ssh.ParsePrivateKeyWithPassphrase([]byte(key), []byte(passphrase))
 	} else {
-		signer, e = ssh.ParsePrivateKey([]byte(in.PrivateKey))
+		signer, err = ssh.ParsePrivateKey([]byte(key))
 	}
-	if e != nil {
-		fail(c, 400, "invalid_private_key", e.Error())
-		return
+	if err != nil {
+		fail(c, 400, "invalid_private_key", "private key or passphrase is invalid")
+		return false
 	}
-	cred := SSHCredential{UserID: c.MustGet("userID").(uint), Name: in.Name, PrivateKeyEncrypted: enc, PassphraseEncrypted: pass, PublicKey: string(ssh.MarshalAuthorizedKey(signer.PublicKey())), Fingerprint: ssh.FingerprintSHA256(signer.PublicKey())}
-	a.db.Create(&cred)
-	c.JSON(201, cred)
+	if creating || in.PrivateKey != "" {
+		cred.PrivateKeyEncrypted, err = encryptSecret(a.cfg.SecretEncryptionKey, key)
+		if err != nil {
+			fail(c, 400, "encryption_unavailable", err.Error())
+			return false
+		}
+	}
+	if creating || in.Passphrase != "" || in.ClearPassphrase {
+		cred.PassphraseEncrypted, err = encryptSecret(a.cfg.SecretEncryptionKey, passphrase)
+		if err != nil {
+			fail(c, 400, "encryption_unavailable", err.Error())
+			return false
+		}
+	}
+	cred.PublicKey = string(ssh.MarshalAuthorizedKey(signer.PublicKey()))
+	cred.Fingerprint = ssh.FingerprintSHA256(signer.PublicKey())
+	return true
 }
 func (a *App) deleteCredential(c *gin.Context) {
 	id, _ := strconv.Atoi(c.Param("credentialId"))
@@ -151,7 +212,7 @@ func (a *App) applyConnection(c *gin.Context, x *SSHConnection, creating bool) b
 		x.CredentialID, x.PasswordEncrypted = in.CredentialID, ""
 		return true
 	}
-	if creating && in.Password == "" {
+	if (creating || x.PasswordEncrypted == "") && in.Password == "" {
 		fail(c, 400, "invalid_request", "password is required for password authentication")
 		return false
 	}
@@ -171,11 +232,17 @@ func (a *App) createConnection(c *gin.Context) {
 	if !a.applyConnection(c, &x, true) {
 		return
 	}
-	a.db.Create(&x)
+	if err := a.db.Create(&x).Error; err != nil {
+		fail(c, 500, "database_error", "unable to create SSH connection")
+		return
+	}
 	c.JSON(201, x)
 }
 func (a *App) updateConnection(c *gin.Context) {
-	id, _ := strconv.Atoi(c.Param("connectionId"))
+	id, ok := parseID(c, "connectionId")
+	if !ok {
+		return
+	}
 	var x SSHConnection
 	if a.db.Where("id=? AND user_id=?", id, c.MustGet("userID")).First(&x).Error != nil {
 		fail(c, 404, "not_found", "connection not found")
@@ -184,7 +251,10 @@ func (a *App) updateConnection(c *gin.Context) {
 	if !a.applyConnection(c, &x, false) {
 		return
 	}
-	a.db.Save(&x)
+	if err := a.db.Save(&x).Error; err != nil {
+		fail(c, 500, "database_error", "unable to update SSH connection")
+		return
+	}
 	c.JSON(200, x)
 }
 func (a *App) ownsCredential(id, uid uint) bool {
