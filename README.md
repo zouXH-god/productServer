@@ -166,6 +166,21 @@ curl -fL "https://product.example.com/api/download?token=ps_your_project_token" 
 
 也可以显式指定 `version` 和 `file`。生产环境必须使用 HTTPS，且应注意查询参数中的 Token 可能进入浏览器历史或代理日志。
 
+项目所有者和管理员可在项目页的“文件分享链接”中创建仅用于下载指定文件的独立链接，无需向接收者提供项目 Token。也可以使用登录 JWT 创建：
+
+```bash
+curl -X POST https://product.example.com/api/projects/1/shares \
+  -H "Authorization: Bearer YOUR_LOGIN_JWT" \
+  -H "Content-Type: application/json" \
+  -d '{"file":"dist/app.js"}'
+```
+
+响应包含 `id`、`file`、`version`、`created_at` 和相对路径 `url`（例如 `/api/shares/随机标识`）。`file` 是文件列表中的完整路径，支持原始上传文件和自动解压后的文件。创建时可传 `version` 设置默认版本；不传、空值或 `latest` 表示每次下载时选择最新发布版本。
+
+分享链接无需登录，访问时可通过 `?version=v1.2.3` 指定版本（含特殊字符时需 URL 编码），通过 `?version=latest` 获取最新版本。链接始终只能下载创建时指定的文件。版本、文件或存储文件不存在时返回 `404`，不会回退到旧版本。创建时也会校验目标文件。
+
+`GET /api/projects/:id/shares` 可列出链接；`DELETE /api/projects/:id/shares/:shareId` 可立即撤销链接。这两个接口同样需要所有者或管理员的登录 JWT。分享下载计入产物访问记录；项目删除时会一并删除链接。
+
 ## 技术栈
 
 - 后端：Go、Gin、GORM

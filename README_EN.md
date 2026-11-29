@@ -165,6 +165,19 @@ curl -fL "https://product.example.com/api/download?token=ps_your_project_token" 
 
 You can also specify `version` and `file`. Always use HTTPS in production, and remember that a token in the query string may be recorded in browser history or proxy logs.
 
+Project owners and administrators can create independent file download links from the project page, or through `POST /api/projects/:id/shares` with a login JWT:
+
+```bash
+curl -X POST https://product.example.com/api/projects/1/shares \
+  -H "Authorization: Bearer YOUR_LOGIN_JWT" \
+  -H "Content-Type: application/json" \
+  -d '{"file":"dist/app.js"}'
+```
+
+The response includes an `id` and a relative `url`, such as `/api/shares/random-identifier`. The link downloads only the specified full file path, including automatically extracted files, without a project token or login. An optional `version` in the creation request sets the default version; omitting it, an empty string, or `latest` follows the latest release on every download. Append `?version=v1.2.3` to select another version, URL-encoding special characters. Missing releases or files return `404` without falling back to an older release; creation also validates that the target exists.
+
+Use `GET /api/projects/:id/shares` to list links and `DELETE /api/projects/:id/shares/:shareId` to revoke a link immediately. Both require an owner or administrator login JWT. Shared downloads appear in access logs, and deleting a project removes its links.
+
 ## Technology
 
 - Backend: Go, Gin, GORM

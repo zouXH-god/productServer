@@ -77,6 +77,7 @@ func (a *App) routes() {
 	r.GET("/api/upload/proxies", a.tokenAuth(), a.uploadProxies)
 	r.POST("/api/upload/probe", a.tokenAuth(), a.uploadProbe)
 	r.GET("/api/download", a.tokenDownload)
+	r.GET("/api/shares/:shareId", a.sharedArtifactDownload)
 	api := r.Group("/api", a.jwtAuth())
 	api.GET("/admin/proxies", a.listProxies)
 	api.POST("/admin/proxies", a.saveProxy)
@@ -119,6 +120,9 @@ func (a *App) routes() {
 	api.GET("/projects/:id/token", a.getToken)
 	api.POST("/projects/:id/token/rotate", a.rotateToken)
 	api.GET("/projects/:id/releases", a.listReleases)
+	api.GET("/projects/:id/shares", a.listArtifactShares)
+	api.POST("/projects/:id/shares", a.createArtifactShare)
+	api.DELETE("/projects/:id/shares/:shareId", a.deleteArtifactShare)
 	api.GET("/projects/:id/releases/:releaseId", a.getRelease)
 	api.GET("/projects/:id/releases/:releaseId/accesses", a.listArtifactAccesses)
 	api.GET("/projects/:id/releases/:releaseId/files/:fileId/download", a.download)
@@ -465,6 +469,9 @@ func (a *App) deleteProject(c *gin.Context) {
 			return err
 		}
 		if err := tx.Where("project_id = ?", id).Delete(&ProjectToken{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("project_id = ?", id).Delete(&ArtifactShare{}).Error; err != nil {
 			return err
 		}
 		var releases []Release

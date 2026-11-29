@@ -263,6 +263,7 @@ sudo systemctl status productserver productserver-worker
 | `GET` | `/api/upload/proxies` | 使用项目 Token 获取启用且近期检测可用的全局 HTTP 代理，含认证凭据，响应禁止缓存。 |
 | `POST` | `/api/upload/probe` | 使用项目 Token 上传恰好 1,048,576 字节原始二进制测速数据，10 秒读取超时，返回 `received_bytes`。 |
 | `GET` | `/api/download?token=...&version=...&file=...` | 使用项目 Token 下载；`version` 默认 `latest`，`file` 缺省时选择唯一上传压缩包。 |
+| `GET` | `/api/shares/:shareId?version=...` | 无需登录，下载分享链接绑定的文件；`version` 可覆盖链接默认版本。未设置默认版本时取最新发布，文件不存在返回 `404`。 |
 
 ### 用户、管理与概览
 
@@ -297,6 +298,8 @@ sudo systemctl status productserver productserver-worker
 | `GET` | `/api/projects/:id/releases/:releaseId` | 发布及文件详情。 |
 | `GET` | `/api/projects/:id/releases/:releaseId/accesses` | 产物访问记录。 |
 | `GET` | `/api/projects/:id/releases/:releaseId/files/:fileId/download` | JWT 下载产物。 |
+| `GET/POST` | `/api/projects/:id/shares` | 所有者或管理员列出或创建文件分享链接。创建参数：`file`（文件完整路径，必填）、`version`（默认版本，可选，空值或 `latest` 跟随最新发布）。创建时校验版本和文件存在，返回含相对 `url` 的链接信息。 |
+| `DELETE` | `/api/projects/:id/shares/:shareId` | 所有者或管理员撤销文件分享链接，立即失效。 |
 
 ### 环境变量、SSH 与 AI
 

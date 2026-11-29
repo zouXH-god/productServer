@@ -26,4 +26,5 @@ type AIMessage = domain.AIMessage
 type WorkflowLock = domain.WorkflowLock
 type ExecutionSlot = domain.ExecutionSlot
 type ArtifactFile = domain.ArtifactFile
+type ArtifactShare = domain.ArtifactShare
 type ArtifactAccessLog = domain.ArtifactAccessLog

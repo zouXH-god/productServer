@@ -18,6 +18,7 @@ import {
   Download,
   HardDrive,
   Settings,
+  Link,
 } from "lucide-vue-next";
 import { api, authDownload } from "../api";
 import Modal from "../components/Modal.vue";
@@ -48,6 +49,35 @@ const runTarget=ref<any>(),historyTarget=ref<any>(),deleteWorkflowTarget=ref<any
 const runDetailOpen=ref(false),runDetailProjectID=ref<number>(),runDetailID=ref<number>();
 const copyTarget=ref<any>(),copyForm=ref({target_project_id:id,name:""});
 const capacityOpen=ref(false),capacityValue=ref<number|null>(null),capacityUnit=ref(1024**3),capacitySaving=ref(false);
+type FileShare = { id: string; file: string; version: string; url: string };
+const shares = ref<FileShare[]>([]), shareFile = ref(""), shareVersion = ref(""), shareSaving = ref(false), shareError = ref("");
+const deleteShareTarget = ref<FileShare>(), shareDeleting = ref(false);
+function shareURL(share: FileShare) { return new URL(share.url, window.location.origin).href; }
+async function createShare() {
+  shareSaving.value = true;
+  shareError.value = "";
+  try {
+    const share = await api<FileShare>(`/api/projects/${id}/shares`, {
+      method: "POST", body: JSON.stringify({ file: shareFile.value, version: shareVersion.value }),
+    });
+    shares.value.unshift(share);
+    shareFile.value = "";
+  } catch (error) {
+    shareError.value = error instanceof Error && /not found/.test(error.message)
+      ? "所选版本或文件不存在，请检查文件完整路径和版本后重试。"
+      : "创建失败，请稍后重试。";
+  } finally { shareSaving.value = false; }
+}
+async function deleteShare() {
+  if (!deleteShareTarget.value) return;
+  shareDeleting.value = true;
+  try {
+    const target = deleteShareTarget.value;
+    await api(`/api/projects/${id}/shares/${target.id}`, { method: "DELETE" });
+    shares.value = shares.value.filter(share => share.id !== target.id);
+    deleteShareTarget.value = undefined;
+  } finally { shareDeleting.value = false; }
+}
 function formatBytes(value:number){if(!value)return '0 B';const units=['B','KB','MB','GB','TB'];const index=Math.min(Math.floor(Math.log(value)/Math.log(1024)),units.length-1);return `${(value/1024**index).toFixed(index===0?0:1)} ${units[index]}`}
 function openCapacity(){const bytes=Number(project.value?.max_artifact_bytes||0);capacityUnit.value=bytes>=1024**4?1024**4:bytes>=1024**3?1024**3:1024**2;capacityValue.value=bytes?Number((bytes/capacityUnit.value).toFixed(2)):null;capacityOpen.value=true}
 async function saveCapacity(){capacitySaving.value=true;try{await api(`/api/projects/${id}`,{method:'PUT',body:JSON.stringify({max_artifact_bytes:capacityValue.value?Math.round(capacityValue.value*capacityUnit.value):0})});capacityOpen.value=false;await load()}finally{capacitySaving.value=false}}
@@ -63,9 +93,11 @@ async function load() {
     const response = await api<any[]>(`/api/projects/${id}/releases`);
     releases.value = Array.isArray(response) ? response : [];
     token.value = await api<any>(`/api/projects/${id}/token`).catch(() => null);
+    shares.value = canAdmin.value ? await api<FileShare[]>(`/api/projects/${id}/shares`) : [];
   } else {
     releases.value = [];
     token.value = null;
+    shares.value = [];
   }
 }
 const canAdmin=computed(()=>['owner','admin'].includes(project.value?.role)),canDevelop=computed(()=>['owner','admin','developer'].includes(project.value?.role));
@@ -202,6 +234,26 @@ onMounted(load);
         </div>
       </details>
     </section>
+    <section v-if="project.type==='artifact' && canAdmin" class="card panel-card file-shares">
+      <div class="section-head">
+        <div><h2>文件分享链接</h2><p>持有链接即可下载指定文件。默认跟随最新版本，也可在链接后添加 ?version=版本号。</p></div>
+      </div>
+      <form class="share-form" @submit.prevent="createShare">
+        <label>文件完整路径<input v-model="shareFile" required maxlength="1024" placeholder="例如 dist/app.js" :disabled="shareSaving" aria-describedby="share-file-help" /></label>
+        <label>默认版本<select v-model="shareVersion" :disabled="shareSaving"><option value="">最新版本（自动更新）</option><option v-for="release in releases" :key="release.id" :value="release.version">{{ release.version }}</option></select></label>
+        <button class="btn" type="submit" :disabled="shareSaving || !shareFile.trim() || !releases.length"><Link />{{ shareSaving ? '正在创建…' : '创建链接' }}</button>
+      </form>
+      <p id="share-file-help" class="share-help">路径需与产物文件列表一致，包含目录。创建和下载时都会检查文件是否存在。</p>
+      <p v-if="shareError" class="danger-text" role="alert">{{ shareError }}</p>
+      <p v-if="!releases.length" class="notice">上传第一个版本后即可创建分享链接。</p>
+      <div v-if="shares.length" class="share-list">
+        <div v-for="share in shares" :key="share.id" class="share-row">
+          <div class="share-info"><b>{{ share.file }}</b><small>默认：{{ share.version || '最新版本（自动更新）' }}</small><input :value="shareURL(share)" readonly :aria-label="`${share.file} 的分享链接`" @focus="($event.target as HTMLInputElement).select()" /></div>
+          <div class="actions"><button class="btn secondary small-btn" :aria-label="`复制 ${share.file} 的分享链接`" @click="copy(shareURL(share), share.id)"><Copy />{{ copied === share.id ? '已复制' : '复制' }}</button><button class="icon-btn danger-text" :aria-label="`删除 ${share.file} 的分享链接`" @click="deleteShareTarget = share"><Trash2 /></button></div>
+        </div>
+      </div>
+      <p v-else class="share-help">暂无分享链接。填写文件路径并创建后，可在这里复制链接。</p>
+    </section>
     <section v-if="project.type==='artifact'">
       <div class="section-head">
         <div>
@@ -256,7 +308,7 @@ onMounted(load);
       <div class="access-list">
         <div v-for="record in accessRecords" :key="record.id" class="access-row">
           <Download/>
-          <div class="grow"><b>{{ record.file_name }}</b><small>{{ record.ip_address }} · {{ record.access_method === 'project_token' ? '项目 Token' : '登录用户' }} · {{ record.http_method }}</small></div>
+          <div class="grow"><b>{{ record.file_name }}</b><small>{{ record.ip_address }} · {{ record.access_method === 'file_share' ? '文件分享链接' : record.access_method === 'project_token' ? '项目 Token' : '登录用户' }} · {{ record.http_method }}</small></div>
           <time>{{ new Date(record.created_at).toLocaleString() }}</time>
         </div>
         <EmptyState v-if="!accessRecords.length" title="暂无访问记录" text="产物下载成功后将在这里记录。"/>
@@ -304,9 +356,20 @@ onMounted(load);
       <button class="btn secondary" @click="deleting = false">取消</button
       ><button class="btn danger" @click="remove">永久删除</button>
     </div></Modal
-  ><RunDetailDrawer v-model="runDetailOpen" :project-id="runDetailProjectID" :run-id="runDetailID"/>
+  ><Modal :model-value="!!deleteShareTarget" title="删除文件分享链接" description="删除后，此链接将立即失效。" :locked="shareDeleting" @update:model-value="deleteShareTarget = undefined"><div class="panel-actions"><button class="btn secondary" :disabled="shareDeleting" @click="deleteShareTarget = undefined">取消</button><button class="btn danger" :disabled="shareDeleting" @click="deleteShare">{{ shareDeleting ? '正在删除…' : '删除链接' }}</button></div></Modal>
+  <RunDetailDrawer v-model="runDetailOpen" :project-id="runDetailProjectID" :run-id="runDetailID"/>
 </template>
 <style scoped>
+.file-shares { margin-bottom: 28px; }
+.share-form { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
+.share-form label { flex: 1 1 200px; margin: 0; }
+.share-help { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.share-list { margin-top: 20px; }
+.share-row { display: flex; align-items: center; gap: 16px; padding: 16px 0; border-top: 1px solid var(--border); }
+.share-info { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.share-info small { display: block; margin-top: 5px; }
+.share-info input { font-size: 12px; }
+@media (max-width: 600px) { .share-row { flex-wrap: wrap; } .share-info { flex-basis: 100%; } .share-row .actions { justify-content: flex-start; } }
 .project-workflow-card { align-items: flex-start; flex-wrap: wrap; }
 .project-workflow-card .workflow-actions { width: 100%; padding-top: 12px; border-top: 1px solid var(--border); justify-content: flex-start; }
 .release-reference { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

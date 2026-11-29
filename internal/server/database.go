@@ -31,6 +31,9 @@ func openDatabase(c Config) (*gorm.DB, error) {
 	return gorm.Open(dialector, &gorm.Config{})
 }
 func migrateAndBootstrap(db *gorm.DB, c Config) error {
+	if err := db.AutoMigrate(&ArtifactShare{}); err != nil {
+		return err
+	}
 	if err := db.AutoMigrate(&NetworkProxy{}); err != nil {
 		return err
 	}

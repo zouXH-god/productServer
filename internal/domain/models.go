@@ -73,6 +73,16 @@ type Release struct {
 	AccessCount int64          `json:"access_count" gorm:"->;-:migration"`
 }
 
+// ArtifactShare grants download access to one logical file in a project.
+// An empty Version follows the latest release on every request.
+type ArtifactShare struct {
+	ID        string    `json:"id" gorm:"primaryKey;size:64"`
+	ProjectID uint      `json:"project_id" gorm:"index;not null"`
+	File      string    `json:"file" gorm:"size:1024;not null"`
+	Version   string    `json:"version" gorm:"size:255"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type SSHCredential struct {
 	ID                  uint      `json:"id" gorm:"primaryKey"`
 	UserID              uint      `json:"-" gorm:"index;not null"`
