@@ -102,11 +102,11 @@ onMounted(load);
     <button :class="{ active: tab === 'keys' }" @click="tab = 'keys'"><KeyRound />公用私钥 <span>{{ credentials.length }}</span></button>
   </div>
   <p v-if="message" class="toast-inline" role="status">{{ message }}</p>
-  <div v-if="tab === 'servers'" class="resource-grid">
+  <div v-if="tab === 'servers'" class="resource-grid managed-resource-grid">
     <article v-for="connection in connections" :key="connection.id" class="card resource-card ssh-resource">
       <div class="card-icon"><LockKeyhole v-if="connection.auth_type === 'password'" /><Server v-else /></div>
       <div class="grow"><h3>{{ connection.name }}</h3><p>{{ connection.username }}@{{ connection.host }}:{{ connection.port }}</p><small>{{ connection.auth_type === 'password' ? '密码认证' : '私钥认证' }} · 超时 {{ connection.timeout_seconds }} 秒</small></div>
-      <div class="ssh-actions">
+      <div class="resource-actions">
         <button class="btn secondary small-btn" :disabled="busy === connection.id" @click="test(connection)"><Wifi />{{ busy === connection.id ? '测试中…' : '测试' }}</button>
         <button class="btn secondary small-btn" :aria-label="`编辑服务器 ${connection.name}`" @click="openConnection(connection)"><Pencil />编辑</button>
         <button class="icon-btn danger-text" :aria-label="`删除服务器 ${connection.name}`" @click="remove('api/ssh-connections', connection.id)"><Trash2 /></button>
@@ -114,11 +114,11 @@ onMounted(load);
     </article>
     <EmptyState v-if="!connections.length" title="暂无服务器连接" text="可使用密码认证，或先添加公用私钥。" />
   </div>
-  <div v-else class="resource-grid">
+  <div v-else class="resource-grid managed-resource-grid">
     <article v-for="key in credentials" :key="key.id" class="card resource-card ssh-resource">
       <div class="card-icon"><KeyRound /></div>
       <div class="grow"><h3>{{ key.name }}</h3><p class="mono">{{ key.fingerprint }}</p><small>创建于 {{ new Date(key.created_at).toLocaleString() }}</small></div>
-      <div class="ssh-actions">
+      <div class="resource-actions">
         <button class="btn secondary small-btn" :aria-label="`编辑私钥 ${key.name}`" @click="openKey(key)"><Pencil />编辑</button>
         <button class="icon-btn danger-text" :aria-label="`删除私钥 ${key.name}`" @click="remove('api/ssh-credentials', key.id)"><Trash2 /></button>
       </div>
@@ -157,9 +157,6 @@ onMounted(load);
 
 <style scoped>
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-.ssh-resource { flex-wrap: wrap; }
-.ssh-resource .grow { min-width: 0; overflow-wrap: anywhere; }
-.ssh-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .clear-passphrase { display: flex; align-items: center; gap: 8px; }
 .ssh-help { color: var(--muted); font-size: 12px; line-height: 1.6; }
 </style>

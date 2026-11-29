@@ -1,0 +1,33 @@
+.managed-resource-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.managed-resource-grid .resource-card {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: start;
+  align-content: start;
+  min-width: 0;
+}
+.managed-resource-grid .resource-card .grow {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.managed-resource-grid .resource-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.managed-resource-grid .resource-health {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+@media (max-width: 600px) {
+  .managed-resource-grid { grid-template-columns: minmax(0, 1fr); }
+}

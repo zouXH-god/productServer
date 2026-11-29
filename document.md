@@ -339,6 +339,7 @@ sudo systemctl status productserver productserver-worker
 | `POST` | `/api/projects/:id/workflows/:workflowId/schedule/trigger` | 立即测试计划。 |
 | `GET` | `/api/projects/:id/runs` | 项目运行列表。 |
 | `GET` | `/api/projects/:id/runs/:runId` | 运行、节点和输出详情。 |
+| `POST` | `/api/projects/:id/runs/:runId/rerun` | 开发者及以上角色直接重新运行已结束任务，无需请求体。沿用原工作流快照和产物版本，读取当前环境变量，创建新的手动运行并返回 `201`。不修改原运行；活动任务返回 `409`，已删除的工作流或产物返回 `404`。 |
 | `GET` | `/api/projects/:id/runs/:runId/logs` | 历史日志。 |
 | `GET` | `/api/projects/:id/runs/:runId/logs/stream` | SSE 实时日志。 |
 | `POST` | `/api/projects/:id/runs/:runId/cancel` | 请求取消运行。 |

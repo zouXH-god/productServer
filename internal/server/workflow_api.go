@@ -38,6 +38,7 @@ func (a *App) workflowRoutes(api *gin.RouterGroup) {
 	api.POST("/projects/:id/workflows/:workflowId/runs", a.manualRun)
 	api.GET("/projects/:id/runs", a.listRuns)
 	api.GET("/projects/:id/runs/:runId", a.getRun)
+	api.POST("/projects/:id/runs/:runId/rerun", a.rerunWorkflow)
 	api.GET("/projects/:id/runs/:runId/logs", a.getRunLogs)
 	api.POST("/projects/:id/runs/:runId/cancel", a.cancelRun)
 	api.GET("/projects/:id/runs/:runId/logs/stream", a.streamLogs)

@@ -41,14 +41,14 @@ onUnmounted(() => clearInterval(refreshTimer))
 </script>
 
 <template>
-  <div class="page-heading"><div><span class="eyebrow">系统管理</span><h1>网络代理</h1><p>每分钟检查代理端口连接，仅向 CI 下发启用且可用的节点。CI 上传前再测速选路。</p></div><button class="btn" @click="edit()"><Plus />添加代理</button></div>
+  <div class="page-heading"><div><h1>网络代理</h1><p>每分钟检查代理端口连接，仅向 CI 下发启用且可用的节点。CI 上传前再测速选路。</p></div><button class="btn" @click="edit()"><Plus />添加代理</button></div>
   <p v-if="error && !open" class="error" role="alert">{{ error }}</p>
   <p v-if="!nodes.length" class="card panel-card">尚未添加代理，CI 将使用直连上传。</p>
-  <div class="resource-grid"><article v-for="node in nodes" :key="node.id" class="card resource-card">
+  <div class="resource-grid managed-resource-grid"><article v-for="node in nodes" :key="node.id" class="card resource-card">
     <span class="card-icon"><Server /></span><div class="grow"><h3>{{ node.name }}</h3><p>{{ node.url }}</p><small>{{ node.enabled ? '已启用' : '已禁用' }} · {{ node.username ? `认证用户：${node.username}` : '无认证' }}{{ node.password_set ? ' · 密码已设置' : '' }}</small></div>
-    <div><span class="badge" data-health-status>{{ healthLabels[node.health_status] || '待检测' }}</span><small v-if="node.last_checked_at">最近检测：{{ new Date(node.last_checked_at).toLocaleString() }}</small><small v-if="node.last_check_error" class="danger-text">{{ node.last_check_error }}</small></div>
-    <button class="btn secondary small-btn" @click="toggle(node)">{{ node.enabled ? '禁用' : '启用' }}</button>
-    <button class="btn secondary small-btn" @click="edit(node)">编辑</button><button class="icon-btn danger-text" :title="`删除${node.name}`" @click="remove(node)"><Trash2 /></button>
+    <div class="resource-health"><span class="badge" data-health-status>{{ healthLabels[node.health_status] || '待检测' }}</span><small v-if="node.last_checked_at">最近检测：{{ new Date(node.last_checked_at).toLocaleString() }}</small><small v-if="node.last_check_error" class="danger-text">{{ node.last_check_error }}</small></div>
+    <div class="resource-actions"><button class="btn secondary small-btn" @click="toggle(node)">{{ node.enabled ? '禁用' : '启用' }}</button>
+    <button class="btn secondary small-btn" @click="edit(node)">编辑</button><button class="icon-btn danger-text" :aria-label="`删除代理 ${node.name}`" :title="`删除${node.name}`" @click="remove(node)"><Trash2 /></button></div>
   </article></div>
   <Modal v-model="open" :title="editing ? '编辑代理' : '添加代理'">
     <form @submit.prevent="save">
