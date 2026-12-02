@@ -294,7 +294,7 @@ function add(type: string) {
       module: type,
       config: structuredClone(m.defaults),
       timeout_seconds: 600,
-      retries: 0,
+      retries: ['sftp_upload', 'sftp_extract'].includes(type) ? 5 : 0,
     },
   });
   if(type==="foreach"||type==="server_list"){
@@ -395,7 +395,7 @@ function startEditor() {
   savedSignature.value="";
 }
 function applyDefinition(definition:any,prefix="e"){
-  nodes.value=(definition.nodes||[]).map((n:any)=>({id:n.id,label:n.name||modules[n.type]?.name||n.type,position:n.position||{x:100,y:100},data:{name:n.name||"",module:n.type,config:normalizeNodeConfig(n.type,n.config),timeout_seconds:n.timeout_seconds||600,retries:n.retries||0}}));
+  nodes.value=(definition.nodes||[]).map((n:any)=>({id:n.id,label:n.name||modules[n.type]?.name||n.type,position:n.position||{x:100,y:100},data:{name:n.name||"",module:n.type,config:normalizeNodeConfig(n.type,n.config),timeout_seconds:n.timeout_seconds||600,retries:n.retries??(['sftp_upload','sftp_extract'].includes(n.type)?5:0)}}));
   edges.value=(definition.edges||[]).map((e:any,i:number)=>{const condition=e.condition||"success";return{id:`${prefix}${i}_${Date.now()}`,source:e.from,target:e.to,sourceHandle:sourceHandleForCondition(condition),targetHandle:"input",condition,label:condition!=="success"?condition:""}});
 }
 async function edit(id: number) {
@@ -885,8 +885,10 @@ function applyAICanvas(canvas:any){
             type="number"
             min="0"
             max="10"
+            step="1"
         /></label>
       </div>
+      <p v-if="['sftp_upload','sftp_extract'].includes(selected.data.module)" class="muted">默认重试 5 次（首次执行加 5 次重试），设为 0 不重试。上传中断后从已确认的进度继续，已完成的文件会跳过；重试耗尽后任务失败。重试仍受节点超时限制。</p>
       <div class="panel-actions">
         <button v-if="!['foreach','loop_end','server_list','server_list_end'].includes(selected.data.module)" class="btn secondary" @click="duplicate"><Copy />复制</button
         ><button class="btn danger-ghost" @click="removeSelected">

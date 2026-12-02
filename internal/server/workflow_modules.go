@@ -808,7 +808,9 @@ func sftpExtractModule(ctx context.Context, db *gorm.DB, cfg Config, run Workflo
 		return fmt.Errorf("连接目标服务器失败：%w", err)
 	}
 	defer client.Close()
-	sf, err := sftp.NewClient(client)
+	stopOnCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stopOnCancel()
+	sf, err := sftp.NewClient(client, sftp.UseConcurrentWrites(false))
 	if err != nil {
 		return fmt.Errorf("创建 SFTP 会话失败：%w", err)
 	}
@@ -851,7 +853,9 @@ func sftpModule(ctx context.Context, db *gorm.DB, cfg Config, run WorkflowRun, c
 		return fmt.Errorf("连接目标服务器失败：%w", e)
 	}
 	defer client.Close()
-	sf, e := sftp.NewClient(client)
+	stopOnCancel := context.AfterFunc(ctx, func() { _ = client.Close() })
+	defer stopOnCancel()
+	sf, e := sftp.NewClient(client, sftp.UseConcurrentWrites(false))
 	if e != nil {
 		return fmt.Errorf("创建 SFTP 会话失败：%w", e)
 	}
@@ -912,71 +916,9 @@ func pathJoinRemote(a, b string) string {
 	return strings.TrimRight(a, "/") + "/" + strings.ReplaceAll(b, "\\", "/")
 }
 func sftpFile(ctx context.Context, sf *sftp.Client, local, remote, nodeKey string, log *runLogger) error {
-	in, e := os.Open(local)
-	if e != nil {
-		return e
-	}
-	defer in.Close()
-	sf.MkdirAll(pathDirRemote(remote))
-	out, e := sf.Create(remote)
-	if e != nil {
-		return e
-	}
-	info, _ := in.Stat()
-	total := int64(0)
-	if info != nil {
-		total = info.Size()
-	}
-	if log != nil {
-		log.write(nodeKey, "progress", fmt.Sprintf("开始上传 %s → %s（%s）", filepath.Base(local), remote, humanBytes(total)))
-	}
-	var uploaded int64
-	lastReport := time.Now()
-	buffer := make([]byte, 256*1024)
-	for {
-		select {
-		case <-ctx.Done():
-			_ = out.Close()
-			return ctx.Err()
-		default:
-		}
-		n, readErr := in.Read(buffer)
-		if n > 0 {
-			written, writeErr := out.Write(buffer[:n])
-			uploaded += int64(written)
-			if writeErr != nil {
-				e = writeErr
-				break
-			}
-			if written != n {
-				e = io.ErrShortWrite
-				break
-			}
-			if log != nil && (time.Since(lastReport) >= 500*time.Millisecond || uploaded == total) {
-				percent := float64(0)
-				if total > 0 {
-					percent = float64(uploaded) * 100 / float64(total)
-				}
-				log.write(nodeKey, "progress", fmt.Sprintf("上传进度 %.1f%%（%s / %s）", percent, humanBytes(uploaded), humanBytes(total)))
-				lastReport = time.Now()
-			}
-		}
-		if readErr == io.EOF {
-			break
-		}
-		if readErr != nil {
-			e = readErr
-			break
-		}
-	}
-	ce := out.Close()
-	if e != nil {
-		return e
-	}
-	if log != nil {
-		log.write(nodeKey, "progress", fmt.Sprintf("上传完成：%s（%s）", remote, humanBytes(uploaded)))
-	}
-	return ce
+	stop := context.AfterFunc(ctx, func() { _ = sf.Close() })
+	defer stop()
+	return transferSFTPFile(ctx, sftpUploadFileSystem{sf}, local, remote, nodeKey, log)
 }
 
 func humanBytes(size int64) string {

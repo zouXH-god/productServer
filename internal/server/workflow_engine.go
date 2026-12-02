@@ -309,6 +309,7 @@ func acquireSlot(db *gorm.DB, worker string, nodeID uint, lease time.Duration) (
 	return 0, false
 }
 func executeNode(parent context.Context, db *gorm.DB, cfg Config, run WorkflowRun, p Project, r Release, n WorkflowNode, input, work string, log *runLogger) bool {
+	parent = withUploadProgress(parent)
 	var nr WorkflowNodeRun
 	db.Where("run_id=? AND node_key=?", run.ID, n.ID).First(&nr)
 	slot, ok := acquireSlot(db, run.WorkerID, nr.ID, cfg.WorkerLease)
@@ -336,6 +337,10 @@ func executeNode(parent context.Context, db *gorm.DB, cfg Config, run WorkflowRu
 		attempts = 1
 	}
 	for attempt := 1; attempt <= attempts; attempt++ {
+		if err := waitUploadRetry(parent, n.Type, attempt); err != nil {
+			db.Model(&nr).Updates(map[string]any{"status": "failed", "error_summary": err.Error(), "finished_at": time.Now()})
+			return false
+		}
 		timeout := time.Duration(n.TimeoutSeconds) * time.Second
 		if timeout <= 0 {
 			timeout = 10 * time.Minute
@@ -354,6 +359,9 @@ func executeNode(parent context.Context, db *gorm.DB, cfg Config, run WorkflowRu
 		}
 		log.write(n.ID, "stderr", e.Error())
 		if attempt == attempts {
+			if uploadNode(n.Type) {
+				e = fmt.Errorf("上传失败，已达到重试上限（重试 %d 次，共执行 %d 次）：%w", n.Retries, attempts, e)
+			}
 			now = time.Now()
 			db.Model(&nr).Updates(map[string]any{"status": "failed", "error_summary": e.Error(), "finished_at": now})
 			return false

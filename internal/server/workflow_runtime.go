@@ -693,6 +693,7 @@ func executeRuntimeNode(parent context.Context, db *gorm.DB, cfg Config, run Wor
 	}
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
+	ctx = withUploadProgress(ctx)
 	config, err := renderRuntimeConfig(n.Config, values, p, r, input, work)
 	if err != nil {
 		db.Model(&nr).Updates(map[string]any{"status": "failed", "error_summary": err.Error()})
@@ -710,7 +711,12 @@ func executeRuntimeNode(parent context.Context, db *gorm.DB, cfg Config, run Wor
 	if attempts < 1 {
 		attempts = 1
 	}
+	executedAttempts := 0
 	for attempt := 1; attempt <= attempts; attempt++ {
+		if err = waitUploadRetry(ctx, n.Type, attempt); err != nil {
+			break
+		}
+		executedAttempts = attempt
 		db.Model(&nr).Update("attempts", attempt)
 		if attempt > 1 {
 			log.write(key, "stage", fmt.Sprintf("开始第 %d 次重试", attempt-1))
@@ -722,6 +728,9 @@ func executeRuntimeNode(parent context.Context, db *gorm.DB, cfg Config, run Wor
 		log.write(key, "stderr", fmt.Sprintf("第 %d 次执行失败：%v", attempt, err))
 	}
 	if err != nil {
+		if uploadNode(n.Type) && executedAttempts == attempts && ctx.Err() == nil {
+			err = fmt.Errorf("上传失败，已达到重试上限（重试 %d 次，共执行 %d 次）：%w", n.Retries, attempts, err)
+		}
 		db.Model(&nr).Updates(map[string]any{"status": "failed", "error_summary": err.Error(), "finished_at": time.Now()})
 		log.write(key, "stderr", err.Error())
 		return nodeResult{ID: n.ID, OK: false}

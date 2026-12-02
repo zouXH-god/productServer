@@ -1,5 +1,7 @@
 package server
 
+import "encoding/json"
+
 type WorkflowDefinition struct {
 	Nodes []WorkflowNode `json:"nodes"`
 	Edges []WorkflowEdge `json:"edges"`
@@ -13,6 +15,30 @@ type WorkflowNode struct {
 	Retries        int                `json:"retries"`
 	Position       map[string]float64 `json:"position,omitempty"`
 }
+
+func uploadNode(nodeType string) bool {
+	return nodeType == "sftp_upload" || nodeType == "sftp_extract"
+}
+
+// Missing retry settings use the upload default; an explicit zero disables retries.
+func (n *WorkflowNode) UnmarshalJSON(data []byte) error {
+	type plainNode WorkflowNode
+	var decoded struct {
+		plainNode
+		Retries *int `json:"retries"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*n = WorkflowNode(decoded.plainNode)
+	if decoded.Retries != nil {
+		n.Retries = *decoded.Retries
+	} else if uploadNode(n.Type) {
+		n.Retries = 5
+	}
+	return nil
+}
+
 type WorkflowEdge struct {
 	From      string `json:"from"`
 	To        string `json:"to"`
@@ -28,7 +54,7 @@ func validateDefinition(d WorkflowDefinition) bool {
 	next := map[string][]string{}
 	allowed := map[string]bool{"archive": true, "extract": true, "sftp_upload": true, "sftp_extract": true, "ssh_command": true, "http_webhook": true, "checksum_verify": true, "remote_file_exists": true, "value_match": true, "string_split": true, "foreach": true, "loop_end": true, "server_list": true, "server_list_end": true}
 	for _, n := range d.Nodes {
-		if n.ID == "" || ids[n.ID] || !allowed[n.Type] || len([]rune(n.Name)) > 80 {
+		if n.ID == "" || ids[n.ID] || !allowed[n.Type] || len([]rune(n.Name)) > 80 || n.Retries < 0 || n.Retries > 10 {
 			return false
 		}
 		ids[n.ID] = true
